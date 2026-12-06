@@ -1,0 +1,19 @@
+# Applications that receive image events through the message broker (Redis Streams on the
+# "eventbus" service). The publisher re-reads this file when it changes; no restart needed.
+#
+# Each subscriber gets its own stream "sic:events:<name>" and a consumer group "<name>".
+#
+#   name          letters, digits, - and _ (also the broker user name)
+#   events        "image.detected"  a new file in the watched folder or a new upload (no location yet)
+#                 "image.located"   the image now has coordinates, address and countries
+#                 or ["*"] for all
+#   history       "all": the stream starts with the retained history (EVENT_RETENTION_DAYS)
+#                 "new": only events from now on
+#   password_env  environment variable (in .env) with this subscriber's broker password.
+#                 Its broker user can only read its own stream. Leave out to use the admin password.
+
+[[subscriber]]
+name = "world-map"
+events = ["image.detected", "image.located"]
+history = "all"
+password_env = "SUBSCRIBER_WORLD_MAP_PASSWORD"

@@ -1,0 +1,17 @@
+[project]
+name = "satellite_image_classifier"
+version = "1.0.0"
+description = "SatelliteImageClassifier: satellite image -> country mapping service"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    "ignore::DeprecationWarning:celery.*",
+    "ignore::rasterio.errors.NotGeoreferencedWarning",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"

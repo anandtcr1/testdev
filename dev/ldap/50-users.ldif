@@ -1,0 +1,59 @@
+# Development directory (stands in for Active Directory). Password for every user: Passw0rd!
+dn: ou=people,dc=corp,dc=example,dc=com
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=corp,dc=example,dc=com
+objectClass: organizationalUnit
+ou: groups
+
+dn: uid=alice,ou=people,dc=corp,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: alice
+cn: Alice Admin
+givenName: Alice
+sn: Admin
+mail: alice@corp.example.com
+userPassword: Passw0rd!
+
+dn: uid=bob,ou=people,dc=corp,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: bob
+cn: Bob Operator
+givenName: Bob
+sn: Operator
+mail: bob@corp.example.com
+userPassword: Passw0rd!
+
+dn: uid=carol,ou=people,dc=corp,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: carol
+cn: Carol Viewer
+givenName: Carol
+sn: Viewer
+mail: carol@corp.example.com
+userPassword: Passw0rd!
+
+dn: uid=dave,ou=people,dc=corp,dc=example,dc=com
+objectClass: inetOrgPerson
+uid: dave
+cn: Dave Nogroup
+givenName: Dave
+sn: Nogroup
+mail: dave@corp.example.com
+userPassword: Passw0rd!
+
+dn: cn=SIC-Admins,ou=groups,dc=corp,dc=example,dc=com
+objectClass: groupOfNames
+cn: SIC-Admins
+member: uid=alice,ou=people,dc=corp,dc=example,dc=com
+
+dn: cn=SIC-Operators,ou=groups,dc=corp,dc=example,dc=com
+objectClass: groupOfNames
+cn: SIC-Operators
+member: uid=bob,ou=people,dc=corp,dc=example,dc=com
+
+dn: cn=SIC-Viewers,ou=groups,dc=corp,dc=example,dc=com
+objectClass: groupOfNames
+cn: SIC-Viewers
+member: uid=carol,ou=people,dc=corp,dc=example,dc=com

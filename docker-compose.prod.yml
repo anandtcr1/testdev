@@ -1,0 +1,143 @@
+# Production stack: no source mounts, gunicorn + uvicorn workers, React build served by Nginx.
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# The watched folder: set WATCH_HOST_PATH in .env to the path where the network share is mounted
+# on the Docker host (e.g. /mnt/satellite-share). See README "Connecting the real shared folder"
+# for the alternative of a Docker CIFS/NFS volume.
+name: satellite-image-classifier
+
+x-backend: &backend
+  image: satellite-image-classifier-backend:latest
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  env_file: .env
+  volumes: &backend-volumes
+    - app_data:/var/lib/sic  # SQLite database (DATABASE_URL); not needed with SQL Server
+    - ./config:/config:ro  # subscribers.toml, api_clients.toml
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    logging: *logging
+
+  # Message broker for other applications (published port: reachable by them; firewall it to those hosts)
+  #: Redis Streams, persistent (AOF), password protected.
+  # Separate from "redis" (the internal Celery queue). See docs/EVENTS.md.
+  eventbus:
+    image: redis:7-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$EVENTBUS_PASSWORD\""]
+    environment:
+      EVENTBUS_PASSWORD: ${EVENTBUS_PASSWORD:?set EVENTBUS_PASSWORD in .env}
+    volumes:
+      - eventbus_data:/data
+    ports:
+      - "${EVENTBUS_BIND:-0.0.0.0}:${EVENTBUS_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$EVENTBUS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    logging: *logging
+
+  storage:
+    image: chrislusf/seaweedfs:4.56
+    command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0", "-bucket=${S3_BUCKET}"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+    volumes:
+      - storage_data:/data
+    # Not published: only the backend talks to storage. Publish 8333 only if you need presigned URLs.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    <<: *backend
+    command: ["migrate"]
+    restart: "no"
+    volumes:
+      - app_data:/var/lib/sic
+      - ./config:/config:ro
+      - ./db/init/data:/app/db_init/data:ro  # optional offline Natural Earth zip
+
+  backend:
+    <<: *backend
+    command: ["api"]
+    depends_on: &backend-deps
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    # Exposed only through Nginx (frontend service). Uncomment to reach the API directly:
+    # ports: ["${API_PORT:-8080}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    <<: *backend
+    command: ["worker"]
+    depends_on: *backend-deps
+
+  watcher:
+    <<: *backend
+    command: ["watcher"]
+    volumes:
+      - app_data:/var/lib/sic
+      - ./config:/config:ro
+      # ro is enough for POST_PROCESS_ACTION=leave; use rw for "move".
+      - ${WATCH_HOST_PATH:?set WATCH_HOST_PATH to the host path of the shared folder}:/data/watch:${WATCH_MOUNT_MODE:-ro}
+    depends_on: *backend-deps
+
+  # Copies events from the database to the eventbus streams (one per subscriber in config/subscribers.toml).
+  publisher:
+    <<: *backend
+    command: ["publisher"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      eventbus:
+        condition: service_healthy
+
+  frontend:
+    image: satellite-image-classifier-frontend:latest
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    ports:
+      - "${HTTP_PORT:-8088}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  app_data:
+  redis_data:
+  storage_data:
+  eventbus_data:

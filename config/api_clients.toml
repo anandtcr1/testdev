@@ -1,0 +1,10 @@
+# Applications (servers) allowed to call the API with an API key.
+# The key itself is in .env, under the name given by key_env: a random string of at least 24
+# characters, e.g.  python -c "import secrets; print(secrets.token_urlsafe(32))"
+# The application sends it as the header  X-API-Key: <key>
+# Changes here apply within seconds; a new key in .env needs a restart of the backend.
+
+[[client]]
+name = "world-map"
+role = "viewer"                 # viewer | operator | admin
+key_env = "WORLD_MAP_API_KEY"

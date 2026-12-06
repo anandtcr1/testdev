@@ -1,0 +1,37 @@
+# secrets
+.env
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# node
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# local data
+watch/*
+!watch/.gitkeep
+samples/
+db/init/data/*
+!db/init/data/.gitkeep
+
+# Local SQLite databases and certificates
+*.db
+*.db-wal
+*.db-shm
+config/*.pem
+
+# location test set (downloaded and generated; python -m testset.build)
+testdata/
+
+# visual reference packs and their download cache (python -m visual_pack build)
+refdata/
+data/
+backend/.venv/
+pythonPackages/
+installers/
+sic-images.tar.gz

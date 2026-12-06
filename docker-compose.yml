@@ -1,0 +1,168 @@
+# Development stack: hot reload, source mounted as volumes, ./watch as the shared folder,
+# SQLite database in the app_data volume, openldap standing in for Active Directory.
+#   cp .env.example .env && docker compose up --build
+name: satellite-image-classifier
+
+x-backend: &backend
+  image: satellite-image-classifier-backend:dev
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+    args:
+      INSTALL_DEV: "true"
+  env_file: .env
+  volumes: &backend-volumes
+    - ./backend:/app
+    - ./db/init:/app/db_init
+    - ./config:/config:ro
+    - app_data:/var/lib/sic  # the SQLite database (DATABASE_URL), shared by all backend services
+    - ./testdata:/testdata  # location test set (python -m testset.build / testset.evaluate)
+    - ./refdata:/refdata  # visual reference packs (python -m visual_pack build) and their download cache
+  restart: unless-stopped
+
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Message broker for other applications: Redis Streams, persistent (AOF), password protected.
+  # Separate from "redis" (the internal Celery queue). See docs/EVENTS.md.
+  eventbus:
+    image: redis:7-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$EVENTBUS_PASSWORD\""]
+    environment:
+      EVENTBUS_PASSWORD: ${EVENTBUS_PASSWORD:?set EVENTBUS_PASSWORD in .env}
+    volumes:
+      - eventbus_data:/data
+    ports:
+      - "${EVENTBUS_BIND:-127.0.0.1}:${EVENTBUS_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$EVENTBUS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Development only: a small LDAP directory standing in for Active Directory (dev/ldap).
+  # Users alice (admin), bob (operator), carol (viewer), dave (no role); password Passw0rd!
+  openldap:
+    image: osixia/openldap:1.5.0
+    command: ["--copy-service"]
+    environment:
+      LDAP_ORGANISATION: Example Corp
+      LDAP_DOMAIN: corp.example.com
+      LDAP_ADMIN_PASSWORD: ${DEV_LDAP_ADMIN_PASSWORD:-dev-ldap-admin}
+    volumes:
+      - ./dev/ldap:/container/service/slapd/assets/config/bootstrap/ldif/custom:ro
+    restart: unless-stopped
+
+  # S3-compatible object storage (SeaweedFS). Any S3 service works: only S3_* env vars change.
+  storage:
+    image: chrislusf/seaweedfs:4.56
+    command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0", "-bucket=${S3_BUCKET}"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+    volumes:
+      - storage_data:/data
+    ports:
+      - "127.0.0.1:${STORAGE_PORT:-8333}:8333"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # One-shot: alembic migrations + Natural Earth country boundaries (skipped if already loaded).
+  migrate:
+    <<: *backend
+    command: ["migrate"]
+    restart: "no"
+
+  backend:
+    <<: *backend
+    command: ["api-dev"]
+    ports:
+      - "${API_PORT:-8080}:8000"
+    depends_on: &backend-deps
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+      openldap:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    <<: *backend
+    command: ["worker-dev"]
+    depends_on: *backend-deps
+
+  watcher:
+    <<: *backend
+    command: ["watcher-dev"]
+    volumes:
+      - ./backend:/app
+      - ./config:/config:ro
+      - app_data:/var/lib/sic
+      - ${WATCH_HOST_PATH:-./watch}:/data/watch:${WATCH_MOUNT_MODE:-rw}
+    depends_on: *backend-deps
+
+  # Copies events from the database to the eventbus streams (one per subscriber in config/subscribers.toml).
+  publisher:
+    <<: *backend
+    command: ["publisher-dev"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      eventbus:
+        condition: service_healthy
+
+  # Optional: SQL Server 2022 for trying the SQL Server option (docker compose --profile mssql up -d mssql).
+  # Then DATABASE_URL=mssql+pyodbc://sa:<MSSQL_SA_PASSWORD>@mssql/sic?driver=ODBC+Driver+18+for+SQL+Server&TrustServerCertificate=yes
+  # (create the database first: see README "Database").
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    profiles: ["mssql"]
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Dev-Passw0rd!}
+    volumes:
+      - mssql_data:/var/opt/mssql
+    ports:
+      - "127.0.0.1:${MSSQL_PORT:-1433}:1433"
+    restart: unless-stopped
+
+  frontend:
+    image: satellite-image-classifier-frontend:dev
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    environment:
+      VITE_API_PROXY_TARGET: http://backend:8000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  app_data:
+  storage_data:
+  eventbus_data:
+  mssql_data:

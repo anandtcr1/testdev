@@ -1,0 +1,13 @@
+# Pipeline step 3 (visual location) and the reference-pack builder: docs/VISUAL.md.
+# Installed when the image is built with INSTALL_VISUAL=true (the default).
+# CPU-only PyTorch (no CUDA libraries, ~200 MB instead of ~2.5 GB).
+--extra-index-url https://download.pytorch.org/whl/cpu
+# The base image's GDAL bindings are compiled against its numpy 1.26: keep it, and pick versions
+# of the packages below that still support numpy 1.x.
+numpy==1.26.4
+torch==2.7.1+cpu
+transformers==4.53.3
+faiss-cpu==1.11.0
+opencv-python-headless==4.11.0.86
+pyarrow==20.0.0          # reference-pack builder: reads Major TOM parquet files
+huggingface_hub==0.33.4  # reference-pack builder: model weights

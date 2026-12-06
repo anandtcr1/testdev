@@ -1,0 +1,13 @@
+# Running the backend and frontend natively (uvicorn, npm run dev), see RUN-NATIVE-WINDOWS.md.
+# Only the supporting services run in Docker; this publishes the ports they need on localhost.
+#   docker compose -f docker-compose.yml -f docker-compose.native.yml up -d redis eventbus storage openldap
+# (storage 8333 and eventbus 6380 are already published by docker-compose.yml)
+# A port already in use on this PC: set NATIVE_REDIS_PORT / NATIVE_LDAP_PORT in .env, and change
+# REDIS_URL / LDAP_URL in native/native.env to match.
+services:
+  redis:
+    ports:
+      - "127.0.0.1:${NATIVE_REDIS_PORT:-6379}:6379"
+  openldap:
+    ports:
+      - "127.0.0.1:${NATIVE_LDAP_PORT:-389}:389"
