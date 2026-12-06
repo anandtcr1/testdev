@@ -8,7 +8,8 @@ __pycache__/
 .venv/
 
 # node
-frontend/node_modules/
+# frontend/node_modules/ is kept in this repository: it is the Windows install, so the frontend
+# runs offline with npm run dev (see RUN-NATIVE-WINDOWS.md). Do not run npm install offline.
 frontend/dist/
 *.tsbuildinfo
 
@@ -18,6 +19,9 @@ watch/*
 samples/
 db/init/data/*
 !db/init/data/.gitkeep
+# the Natural Earth borders are kept: the database setup needs them offline (5 + 15 MB)
+!db/init/data/ne_10m_admin_0_countries.zip
+!db/init/data/ne_10m_admin_1_states_provinces.zip
 
 # Local SQLite databases and certificates
 *.db
@@ -29,9 +33,9 @@ config/*.pem
 testdata/
 
 # visual reference packs and their download cache (python -m visual_pack build)
-refdata/
-data/
+/refdata/
+/data/
 backend/.venv/
-pythonPackages/
-installers/
-sic-images.tar.gz
+/pythonPackages/
+/installers/
+/sic-images.tar.gz
