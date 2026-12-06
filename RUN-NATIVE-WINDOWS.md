@@ -21,9 +21,10 @@ What is in this folder for it:
 | `installers\python-3.12.10-amd64.exe` | Python 3.12 (the version the application uses) |
 | `installers\node-v22.23.5-x64.msi` | Node.js 22 LTS |
 | `installers\tesseract-ocr-w64-setup-5.4.0.20240606.exe`, `installers\tessdata\` | Tesseract OCR, plus English, Malayalam and Arabic language data |
-| `pythonPackages\windows\` | every Python package for Windows (94 wheels) and `requirements-windows.txt` |
+| `installers\wsl.3.0.5.0.x64.msi`, `installers\DockerDesktopInstaller.exe` | WSL 2 and Docker Desktop, for the services that run in Docker |
+| `pythonPackages\windows\` | every Python package for Windows (94 wheels) and `requirements-windows.txt`, plus `ruff` (lint) |
 | `pythonPackages\linux-docker\` | the same for the Docker image (only for changing the image, see its README) |
-| `frontend\node_modules\` | the frontend's packages, installed for Windows |
+| `frontend\node_modules\` | the frontend's packages, installed for Windows (with the `.cmd` launchers in `node_modules\.bin`) |
 | `sic-images.tar.gz` | the Docker images |
 | `native\env.ps1`, `native\native.env` | loads the settings for a native run into PowerShell |
 | `docker-compose.native.yml` | publishes the Docker services' ports on localhost |
@@ -42,7 +43,8 @@ use your own path).
    default `C:\Program Files\Tesseract-OCR`. Then copy the three files from `installers\tessdata\`
    into `C:\Program Files\Tesseract-OCR\tessdata\` (replace if asked). `native\env.ps1` puts
    Tesseract on the PATH for you.
-4. **Docker Desktop** (WSL 2 backend), already installed. Give it at least 4 GB of memory.
+4. **WSL 2 and Docker Desktop**: if not installed yet, follow step 1 of `RUN-DOCKER-WINDOWS.md`
+   (offline installers in `installers\`). Give Docker at least 4 GB of memory for this setup.
 5. Allow PowerShell to run the project's scripts (once, for your user):
    ```powershell
    Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
@@ -148,6 +150,22 @@ watchmedo auto-restart --directory=app --pattern=*.py --recursive -- celery -A a
   The worker logs "Step metadata -> 0", "Step ocr -> 0", then "Visual step ...: checked match in
   ~45 s" and "visual (confidence 0.90) -> completed [IS]". It appears in the web UI as Iceland.
 
+## Tests and lint
+
+In a window with `. .\native\env.ps1` loaded and the Docker services running (step 4):
+
+```powershell
+cd backend
+$env:TEST_REDIS_URL = "redis://localhost:6379/14"   # the tests use Redis database 14
+python -m pytest -q
+pip install --no-index --find-links ..\pythonPackages\windows ruff   # once
+ruff check app tests visual_pack testset
+```
+
+The tests use their own temporary SQLite database, not `data\sic.db`. They were run on Linux
+(236 pass); natively on Windows they have not been run yet. If some fail on Windows only, run them
+in Docker instead: `docker compose run --rm --no-deps backend python -m pytest -q`.
+
 ## Daily use
 
 * Start: Docker Desktop running, then step 4's `docker compose ... up -d ...` line (the services
@@ -172,6 +190,7 @@ its own database. To switch back to Docker, stop the native windows, then `docke
 | OCR: `tesseract is not installed or it's not in your PATH` | Install Tesseract to the default folder (step 1.3), then open a new window and run `. .\native\env.ps1` again |
 | `unable to open database file` | Run `. .\native\env.ps1` in that window (it sets `DATABASE_URL`), and step 4's database setup once |
 | Visual step: "Visual step disabled: cannot load the reference pack" | `refdata\testsites` must be in the project folder (`VISUAL_PACK_PATH` in `native\native.env`) |
+| `npm run dev`: `'vite' is not recognized` | `frontend\node_modules\.bin\vite.cmd` is missing: take `frontend\node_modules` again from the `toDev` copy |
 | `npm run dev`: errors about `@esbuild` or `rollup` binaries | `frontend\node_modules` is not the Windows one. Take it again from the `toDev` copy (it contains `node_modules\@esbuild\win32-x64`) |
 | Very slow first image | The worker loads the visual model and pack on its first image (a few seconds) |
 
@@ -182,7 +201,9 @@ was not available there):
 
 * The Windows Python packages were resolved for Windows / Python 3.12 and then resolved again with
   the network off from `pythonPackages\windows` alone: identical, nothing missing.
-* `frontend\node_modules` was installed for Windows (`npm ci --os=win32 --cpu=x64`).
+* `frontend\node_modules` was installed for Windows (`npm ci --os=win32 --cpu=x64`), its launchers
+  in `.bin` were generated as Windows `.cmd`/`.ps1` files (npm's `cmd-shim`), and every native
+  binary in it was checked to be a Windows build (`esbuild.exe`, rollup's `.node` modules).
 * `native\env.ps1` was run in PowerShell 7 and loaded the expected settings.
 * The procedure of steps 4–6 was run end to end on the Linux PC with the same settings: the Docker
   services with `docker-compose.native.yml`, the database setup into `data\sic.db` with no network,
